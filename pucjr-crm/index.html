@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>PUC Júnior CRM</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.json"/>
+  <meta name="theme-color" content="#0D1B3E"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="PUC Júnior"/>
+  <link rel="apple-touch-icon" href="icon-192.png"/>
+
+  <!-- Dependências -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:'DM Sans',system-ui,sans-serif;background:#F0F4FA}
+    input,select,button{font-family:inherit}
+    ::-webkit-scrollbar{width:6px;height:6px}
+    ::-webkit-scrollbar-track{background:#F0F4FA}
+    ::-webkit-scrollbar-thumb{background:#DDE3EF;border-radius:3px}
+  </style>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800;900&display=swap" rel="stylesheet"/>
+</head>
+<body>
+  <div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useCallback, useRef } = React;
+const { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, RadarChart, Radar, PolarGrid, PolarAngleAxis } = Recharts;
+
+const C = {
+  bg:"#F0F4FA",card:"#FFFFFF",border:"#DDE3EF",surface:"#F7F9FC",
+  navy:"#0D1B3E",navyLight:"#1A2F6B",yellow:"#F5C518",
+  text:"#0D1B3E",muted:"#6B7AA1",green:"#16A34A",orange:"#D97706",
+  red:"#DC2626",cyan:"#0284C7",purple:"#7C3AED",
+};
+
+function PucLogo({size=84}){
+  return React.createElement('svg',{width:size,height:size,viewBox:"0 0 200 200",xmlns:"http://www.w3.org/2000/svg"},
+    React.createElement('rect',{width:200,height:200,rx:28,fill:"#0D1B3E"}),
+    React.createElement('text',{x:100,y:90,textAnchor:"middle",fontFamily:"Georgia,serif",fontWeight:900,fontSize:62,fill:"#F5C518",letterSpacing:-2},"PUC"),
+    React.createElement('rect',{x:30,y:100,width:140,height:3,rx:2,fill:"#F5C518",opacity:0.6}),
+    React.createElement('text',{x:100,y:145,textAnchor:"middle",fontFamily:"Georgia,serif",fontWeight:700,fontSize:36,fill:"#FFFFFF",letterSpacing:6},"JR."),
+    React.createElement('text',{x:100,y:172,textAnchor:"middle",fontFamily:"Arial,sans-serif",fontWeight:400,fontSize:13,fill:"#F5C518",letterSpacing:3,opacity:0.85},"CONSULTORIA")
+  );
+}
+
+const ESTADOS_LEAD=["Novo","Contactado","Em Negociação","Convertido","Perdido"];
+const AREAS=["Gestão","Marketing","TI","Financeiro","RH","Jurídico","Outro"];
+const FONTES=["Indicação","LinkedIn","Site","Evento","Email","Parceiro","Outro"];
+const PORTES=["MEI","Micro","Pequena","Média","Grande"];
+const RESULTADOS_REU=["Positivo","Em aberto","Negativo"];
+const FORMATOS=["Videochamada","Presencial","Telefone"];
+const FASES=["Proposta","Em Andamento","Entrega","Concluído","Cancelado"];
+const MESES_FULL=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+const MESES=["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
+const PAGAMENTOS=["Pago","Pendente","Cancelado"];
+const ESTADO_C={"Novo":C.cyan,"Contactado":C.navyLight,"Em Negociação":C.orange,"Convertido":C.green,"Perdido":C.red};
+const FASE_C={"Proposta":C.cyan,"Em Andamento":C.navyLight,"Entrega":C.orange,"Concluído":C.green,"Cancelado":C.red};
+const RES_C={"Positivo":C.green,"Em aberto":C.orange,"Negativo":C.red};
+const PAG_C={"Pago":C.green,"Pendente":C.orange,"Cancelado":C.red};
+
+const fmt=n=>(n||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const pct=(a,b)=>b===0?0:Math.round((a/b)*1000)/10;
+const nextId=arr=>arr.length?Math.max(...arr.map(x=>x.id))+1:1;
+const hashPw=async pw=>{const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(pw));return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join("");};
+
+// Armazenamento LOCAL (localStorage) para versão standalone
+const USERS_KEY="pucjr:users_v3";
+const userDataKey=u=>`pucjr:data:${u}`;
+function loadUsers(){try{return JSON.parse(localStorage.getItem(USERS_KEY)||"{}");}catch{return {};}}
+function saveUsers(users){localStorage.setItem(USERS_KEY,JSON.stringify(users));}
+function loadUserData(u){try{return JSON.parse(localStorage.getItem(userDataKey(u))||'{"leads":[],"meetings":[],"projects":[]}');}catch{return{leads:[],meetings:[],projects:[]};}}
+function saveUserData(u,d){localStorage.setItem(userDataKey(u),JSON.stringify(d));}
+
+function Badge({text,colorMap}){const color=colorMap?.[text]??C.muted;return React.createElement('span',{style:{background:color+"18",color,border:`1px solid ${color}44`,borderRadius:20,padding:"3px 12px",fontSize:11,fontWeight:700,whiteSpace:"nowrap"}},text);}
+
+function KpiCard({label,value,sub,color,icon}){
+  return React.createElement('div',{style:{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:"20px 24px",flex:1,minWidth:140,borderLeft:`4px solid ${color}`}},
+    React.createElement('div',{style:{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}},
+      React.createElement('div',null,
+        React.createElement('div',{style:{color:C.muted,fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:8}},label),
+        React.createElement('div',{style:{color,fontSize:32,fontWeight:900,lineHeight:1}},value),
+        sub&&React.createElement('div',{style:{color:C.muted,fontSize:12,marginTop:6}},sub)
+      ),
+      React.createElement('span',{style:{fontSize:26,opacity:.8}},icon)
+    )
+  );
+}
+
+function Modal({title,onClose,children,wide=false}){
+  return React.createElement('div',{style:{position:"fixed",inset:0,background:"#0D1B3E99",zIndex:1000,display:"flex",alignItems:"center",justifyContent:"center",padding:20},onClick:e=>e.target===e.currentTarget&&onClose()},
+    React.createElement('div',{style:{background:C.card,border:`1px solid ${C.border}`,borderRadius:20,padding:"32px 36px",width:"100%",maxWidth:wide?820:620,maxHeight:"90vh",overflowY:"auto",boxShadow:"0 30px 80px #0D1B3E33"}},
+      React.createElement('div',{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:28}},
+        React.createElement('h3',{style:{color:C.navy,fontSize:20,fontWeight:800,margin:0}},title),
+        React.createElement('button',{onClick:onClose,style:{background:C.surface,border:`1px solid ${C.border}`,color:C.muted,fontSize:18,cursor:"pointer",borderRadius:8,width:34,height:34}},"✕")
+      ),
+      children
+    )
+  );
+}
+
+function Field({label,children}){
+  return React.createElement('div',{style:{marginBottom:16}},
+    React.createElement('label',{style:{display:"block",color:C.muted,fontSize:11,fontWeight:700,letterSpacing:1,textTransform:"uppercase",marginBottom:6}},label),
+    children
+  );
+}
+
+const inp={width:"100%",background:C.surface,border:`1.5px solid ${C.border}`,borderRadius:10,padding:"10px 14px",color:C.text,fontSize:14,outline:"none",boxSizing:"border-box",fontFamily:"inherit"};
+const Inp=p=>React.createElement('input',{style:inp,...p});
+const Sel=({options,...p})=>React.createElement('select',{style:{...inp,cursor:"pointer"},...p},options.map(o=>React.createElement('option',{key:o,value:o},o)));
+
+function Btn({children,onClick,color=C.navy,variant="solid",disabled=false}){
+  const base={border:`1.5px solid ${color}`,borderRadius:10,cursor:disabled?"not-allowed":"pointer",fontWeight:700,fontSize:14,padding:"11px 22px",fontFamily:"inherit",transition:"all .15s",opacity:disabled?.6:1};
+  if(variant==="solid")return React.createElement('button',{onClick,disabled,style:{...base,background:color,color:color===C.yellow?C.navy:"#fff"}},children);
+  return React.createElement('button',{onClick,disabled,style:{...base,background:"transparent",color}},children);
+}
+
+function Avatar({photo,name,size=36,border=false}){
+  if(photo)return React.createElement('img',{src:photo,alt:name,style:{width:size,height:size,borderRadius:"50%",objectFit:"cover",border:border?`3px solid ${C.yellow}`:undefined,flexShrink:0}});
+  return React.createElement('div',{style:{width:size,height:size,borderRadius:"50%",background:C.yellow,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:900,fontSize:size*0.38,color:C.navy,flexShrink:0,border:border?`3px solid ${C.yellow}`:undefined}},(name||"?")[0].toUpperCase());
+}
+
+function Table({cols,data,onDelete,onEdit,renderCell}){
+  if(!data.length)return React.createElement('div',{style:{textAlign:"center",padding:"48px 0",color:C.muted,fontSize:14}},
+    React.createElement('div',{style:{fontSize:40,marginBottom:12}},"📂"),
+    "Nenhum registro ainda."
+  );
+  return React.createElement('div',{style:{overflowX:"auto"}},
+    React.createElement('table',{style:{width:"100%",borderCollapse:"collapse",fontSize:13}},
+      React.createElement('thead',null,
+        React.createElement('tr',{style:{background:C.surface}},
+          ...cols.map(c=>React.createElement('th',{key:c.key,style:{padding:"12px 16px",textAlign:"left",color:C.muted,fontSize:11,fontWeight:700,letterSpacing:1,textTransform:"uppercase",borderBottom:`2px solid ${C.border}`,whiteSpace:"nowrap"}},c.label)),
+          React.createElement('th',{style:{padding:"12px 16px",borderBottom:`2px solid ${C.border}`,textAlign:"right"}},"Ações")
+        )
+      ),
+      React.createElement('tbody',null,
+        ...data.map((row,i)=>React.createElement('tr',{key:row.id,style:{background:i%2===0?C.card:C.surface}},
+          ...cols.map(c=>React.createElement('td',{key:c.key,style:{padding:"12px 16px",color:C.text,borderBottom:`1px solid ${C.border}`}},renderCell?renderCell(c.key,row[c.key],row):row[c.key])),
+          React.createElement('td',{style:{padding:"12px 16px",borderBottom:`1px solid ${C.border}`,textAlign:"right",whiteSpace:"nowrap"}},
+            React.createElement('button',{onClick:()=>onEdit(row),style:{background:"#EFF6FF",border:"1px solid #BFDBFE",color:C.cyan,borderRadius:8,padding:"4px 12px",cursor:"pointer",fontSize:12,fontWeight:600,marginRight:6}},"✏️ Editar"),
+            React.createElement('button',{onClick:()=>onDelete(row.id),style:{background:"#FEE2E2",border:"1px solid #FECACA",color:C.red,borderRadius:8,padding:"4px 12px",cursor:"pointer",fontSize:12,fontWeight:600}},"✕")
+          )
+        ))
+      )
+    )
+  );
+}
+
+// AUTH
+function AuthScreen({onLogin}){
+  const [mode,setMode]=useState("login");
+  const [username,setUsername]=useState("");
+  const [password,setPassword]=useState("");
+  const [showPw,setShowPw]=useState(false);
+  const [name,setName]=useState("");
+  const [hint,setHint]=useState("");
+  const [err,setErr]=useState("");
+  const [loading,setLoading]=useState(false);
+  const [recoverResult,setRecoverResult]=useState(null);
+
+  const handle=async()=>{
+    setErr("");setLoading(true);
+    try{
+      const users=loadUsers();
+      if(mode==="login"){
+        const u=users[username.trim().toLowerCase()];
+        if(!u){setErr("Usuário não encontrado.");setLoading(false);return;}
+        const hash=await hashPw(password);
+        if(hash!==u.hash){setErr("Senha incorreta.");setLoading(false);return;}
+        const data=loadUserData(username.trim().toLowerCase());
+        onLogin({username:username.trim().toLowerCase(),name:u.name,photo:u.photo||"",cargo:u.cargo||"",createdAt:u.createdAt},data);
+      }else{
+        const key=username.trim().toLowerCase();
+        if(!key||key.length<3){setErr("Usuário deve ter ao menos 3 caracteres.");setLoading(false);return;}
+        if(!name.trim()){setErr("Informe seu nome completo.");setLoading(false);return;}
+        if(password.length<6){setErr("Senha deve ter ao menos 6 caracteres.");setLoading(false);return;}
+        if(users[key]){setErr("Usuário já existe. Faça login.");setLoading(false);return;}
+        const hash=await hashPw(password);
+        const createdAt=new Date().toISOString();
+        users[key]={hash,name:name.trim(),photo:"",cargo:"",createdAt,hint:hint.trim()};
+        saveUsers(users);
+        const data={leads:[],meetings:[],projects:[]};
+        saveUserData(key,data);
+        onLogin({username:key,name:name.trim(),photo:"",cargo:"",createdAt},data);
+      }
+    }catch(e){setErr("Erro inesperado.");}
+    setLoading(false);
+  };
+
+  const handleRecover=()=>{
+    setErr("");
+    const users=loadUsers();
+    const key=username.trim().toLowerCase();
+    if(!key){setErr("Informe seu usuário.");return;}
+    const u=users[key];
+    if(!u){setErr("Usuário não encontrado.");return;}
+    setRecoverResult({name:u.name,hint:u.hint||null,username:key});
+  };
+
+  const onKey=e=>e.key==="Enter"&&(mode==="recover"?handleRecover():handle());
+
+  return React.createElement('div',{style:{minHeight:"100vh",background:`linear-gradient(135deg,${C.navy} 0%,${C.navyLight} 100%)`,display:"flex",alignItems:"center",justifyContent:"center",padding:24}},
+    React.createElement('div',{style:{width:"100%",maxWidth:420}},
+      React.createElement('div',{style:{textAlign:"center",marginBottom:40}},
+        React.createElement('div',{style:{width:110,height:110,borderRadius:24,background:"#fff",margin:"0 auto 20px",display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden"}},React.createElement(PucLogo,{size:96})),
+        React.createElement('h1',{style:{color:"#fff",fontSize:32,fontWeight:900,margin:0}},"PUC Júnior"),
+        React.createElement('p',{style:{color:C.yellow,fontSize:12,fontWeight:700,letterSpacing:3,textTransform:"uppercase",marginTop:4}},"Consultoria · CRM")
+      ),
+      React.createElement('div',{style:{background:C.card,borderRadius:20,padding:"36px 40px"}},
+        mode!=="recover"&&React.createElement('div',{style:{display:"flex",background:C.surface,borderRadius:12,padding:4,marginBottom:28}},
+          ["login","register"].map(m=>React.createElement('button',{key:m,onClick:()=>{setMode(m);setErr("");},style:{flex:1,padding:"10px 0",border:"none",borderRadius:9,cursor:"pointer",fontWeight:700,fontSize:13,fontFamily:"inherit",background:mode===m?C.navy:"transparent",color:mode===m?"#fff":C.muted}},m==="login"?"🔑 Entrar":"✨ Criar Conta"))
+        ),
+        mode==="recover"&&!recoverResult&&React.createElement('div',null,
+          React.createElement('div',{style:{textAlign:"center",marginBottom:24}},
+            React.createElement('div',{style:{fontSize:40,marginBottom:8}},"🔐"),
+            React.createElement('h3',{style:{color:C.navy,fontWeight:800,fontSize:18,margin:0}},"Recuperar Acesso"),
+            React.createElement('p',{style:{color:C.muted,fontSize:13,marginTop:8}},"Informe seu usuário para ver a dica de senha.")
+          ),
+          React.createElement(Field,{label:"Usuário"},React.createElement(Inp,{value:username,onChange:e=>setUsername(e.target.value),placeholder:"seu.usuario",onKeyDown:onKey})),
+          err&&React.createElement('div',{style:{background:"#FEE2E2",border:"1px solid #FECACA",borderRadius:10,padding:"10px 14px",color:C.red,fontSize:13,marginBottom:16,fontWeight:600}},err),
+          React.createElement(Btn,{onClick:handleRecover},"Ver dica de senha"),
+          React.createElement('p',{style:{textAlign:"center",color:C.muted,fontSize:12,marginTop:16}},
+            React.createElement('span',{onClick:()=>{setMode("login");setErr("");setUsername("");},style:{color:C.navy,fontWeight:700,cursor:"pointer",textDecoration:"underline"}},"← Voltar ao login")
+          )
+        ),
+        mode==="recover"&&recoverResult&&React.createElement('div',{style:{textAlign:"center"}},
+          React.createElement('div',{style:{fontSize:40,marginBottom:12}},"✅"),
+          React.createElement('h3',{style:{color:C.navy,fontWeight:800,margin:"0 0 16px"}},"Usuário encontrado"),
+          React.createElement('div',{style:{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"16px 20px",marginBottom:20,textAlign:"left"}},
+            React.createElement('div',{style:{marginBottom:10}},React.createElement('span',{style:{color:C.muted,fontSize:11,fontWeight:700,textTransform:"uppercase"}},"Nome"),React.createElement('div',{style:{color:C.navy,fontWeight:700,fontSize:15,marginTop:4}},recoverResult.name)),
+            React.createElement('div',{style:{marginBottom:10}},React.createElement('span',{style:{color:C.muted,fontSize:11,fontWeight:700,textTransform:"uppercase"}},"Usuário"),React.createElement('div',{style:{color:C.navy,fontWeight:700,fontSize:15,marginTop:4}},"@"+recoverResult.username)),
+            React.createElement('div',null,React.createElement('span',{style:{color:C.muted,fontSize:11,fontWeight:700,textTransform:"uppercase"}},"Dica de senha"),React.createElement('div',{style:{color:recoverResult.hint?C.green:C.muted,fontWeight:700,fontSize:15,marginTop:4}},recoverResult.hint||"Nenhuma dica cadastrada."))
+          ),
+          React.createElement(Btn,{onClick:()=>{setMode("login");setErr("");setRecoverResult(null);setUsername(recoverResult.username);}},"Ir para o login")
+        ),
+        mode!=="recover"&&React.createElement('div',null,
+          mode==="register"&&React.createElement(Field,{label:"Nome Completo"},React.createElement(Inp,{value:name,onChange:e=>setName(e.target.value),placeholder:"Seu nome",onKeyDown:onKey})),
+          React.createElement(Field,{label:"Usuário"},React.createElement(Inp,{value:username,onChange:e=>setUsername(e.target.value),placeholder:"seu.usuario",onKeyDown:onKey,autoCapitalize:"off"})),
+          React.createElement(Field,{label:"Senha"},
+            React.createElement('div',{style:{position:"relative"}},
+              React.createElement('input',{style:{...inp,paddingRight:44},type:showPw?"text":"password",value:password,onChange:e=>setPassword(e.target.value),placeholder:mode==="register"?"Mínimo 6 caracteres":"Sua senha",onKeyDown:onKey}),
+              React.createElement('button',{type:"button",onClick:()=>setShowPw(p=>!p),style:{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",fontSize:18,color:C.muted,padding:0}},showPw?"🙈":"👁️")
+            )
+          ),
+          mode==="register"&&React.createElement(Field,{label:"Dica de senha (opcional)"},
+            React.createElement(Inp,{value:hint,onChange:e=>setHint(e.target.value),placeholder:"Ex: Nome da rua onde cresci",onKeyDown:onKey}),
+            React.createElement('div',{style:{color:C.muted,fontSize:11,marginTop:4}},"Aparece na recuperação de conta.")
+          ),
+          err&&React.createElement('div',{style:{background:"#FEE2E2",border:"1px solid #FECACA",borderRadius:10,padding:"10px 14px",color:C.red,fontSize:13,marginBottom:16,fontWeight:600}},err),
+          React.createElement(Btn,{onClick:handle,disabled:loading},loading?"Aguarde...":mode==="login"?"Entrar no CRM →":"Criar minha conta →"),
+          mode==="login"&&React.createElement('p',{style:{textAlign:"center",color:C.muted,fontSize:12,marginTop:12}},
+            React.createElement('span',{onClick:()=>{setMode("recover");setErr("");setRecoverResult(null);},style:{color:C.navy,fontWeight:700,cursor:"pointer",textDecoration:"underline"}},"Esqueci minha senha / usuário")
+          ),
+          React.createElement('p',{style:{textAlign:"center",color:C.muted,fontSize:12,marginTop:8}},
+            mode==="login"?"Não tem conta? ":"Já tem conta? ",
+            React.createElement('span',{onClick:()=>{setMode(mode==="login"?"register":"login");setErr("");},style:{color:C.navy,fontWeight:700,cursor:"pointer",textDecoration:"underline"}},mode==="login"?"Criar agora":"Fazer login")
+          )
+        )
+      )
+    )
+  );
+}
+
+// LEADS
+const BLANK_LEAD={nome:"",empresa:"",porte:"Micro",area:"Gestão",contato:"",fonte:"Indicação",data:"",responsavel:"",estado:"Novo",obs:""};
+function LeadsView({leads,onChange}){
+  const [modal,setModal]=useState(false);const [form,setForm]=useState(BLANK_LEAD);const [editId,setEditId]=useState(null);
+  const f=k=>e=>setForm(p=>({...p,[k]:e.target.value}));
+  const openAdd=()=>{setForm(BLANK_LEAD);setEditId(null);setModal(true);};
+  const openEdit=row=>{setForm({...row});setEditId(row.id);setModal(true);};
+  const save_=()=>{if(!form.nome.trim())return;let u=editId!=null?leads.map(l=>l.id===editId?{...form,id:editId}:l):[...leads,{...form,id:nextId(leads)}];onChange(u);setModal(false);};
+  const del=id=>onChange(leads.filter(l=>l.id!==id));
+  const cols=[{key:"nome",label:"Nome"},{key:"empresa",label:"Empresa"},{key:"area",label:"Área"},{key:"contato",label:"Contato"},{key:"fonte",label:"Origem"},{key:"data",label:"Data"},{key:"responsavel",label:"Responsável"},{key:"estado",label:"Status"}];
+  return React.createElement('div',null,
+    React.createElement('div',{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:24,flexWrap:"wrap",gap:12}},
+      React.createElement('div',null,React.createElement('h2',{style:{color:C.navy,fontSize:26,fontWeight:900,margin:0}},"🎯 Leads"),React.createElement('p',{style:{color:C.muted,fontSize:13,margin:"4px 0 0"}},"Potenciais clientes da PUC Júnior")),
+      React.createElement(Btn,{onClick:openAdd},"+ Adicionar Lead")
+    ),
+    React.createElement('div',{style:{display:"flex",gap:14,marginBottom:24,flexWrap:"wrap"}},
+      React.createElement(KpiCard,{label:"Total",value:leads.length,icon:"📋",color:C.navy}),
+      React.createElement(KpiCard,{label:"Novos",value:leads.filter(l=>l.estado==="Novo").length,icon:"🆕",color:C.cyan}),
+      React.createElement(KpiCard,{label:"Em Negociação",value:leads.filter(l=>l.estado==="Em Negociação").length,icon:"🤝",color:C.orange}),
+      React.createElement(KpiCard,{label:"Convertidos",value:leads.filter(l=>l.estado==="Convertido").length,icon:"✅",color:C.green})
+    ),
+    React.createElement('div',{style:{background:C.card,borderRadius:16,border:`1px solid ${C.border}`,overflow:"hidden"}},
+      React.createElement(Table,{cols,data:leads,onDelete:del,onEdit:openEdit,renderCell:(k,v)=>k==="estado"?React.createElement(Badge,{text:v,colorMap:ESTADO_C}):v})
+    ),
+    modal&&React.createElement(Modal,{title:editId!=null?"Editar Lead":"Novo Lead",onClose:()=>setModal(false)},
+      React.createElement('div',{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16}},
+        React.createElement(Field,{label:"Nome *"},React.createElement(Inp,{value:form.nome,onChange:f("nome"),placeholder:"Nome do contato"})),
+        React.createElement(Field,{label:"Empresa"},React.createElement(Inp,{value:form.empresa,onChange:f("empresa"),placeholder:"Razão social"})),
+        React.createElement(Field,{label:"Porte"},React.createElement(Sel,{value:form.porte,onChange:f("porte"),options:PORTES})),
+        React.createElement(Field,{label:"Área"},React.createElement(Sel,{value:form.area,onChange:f("area"),options:AREAS})),
+        React.createElement(Field,{label:"Contato"},React.createElement(Inp,{value:form.contato,onChange:f("contato"),placeholder:"email@exemplo.com"})),
+        React.createElement(Field,{label:"Origem"},React.createElement(Sel,{value:form.fonte,onChange:f("fonte"),options:FONTES})),
+        React.createElement(Field,{label:"Data"},React.createElement(Inp,{type:"date",value:form.data,onChange:f("data")})),
+        React.createElement(Field,{label:"Responsável"},React.createElement(Inp,{value:form.responsavel,onChange:f("responsavel"),placeholder:"Nome do membro"})),
+        React.createElement(Field,{label:"Status"},React.createElement(Sel,{value:form.estado,onChange:f("estado"),options:ESTADOS_LEAD})),
+        React.createElement(Field,{label:"Observações"},React.createElement(Inp,{value:form.obs,onChange:f("obs"),placeholder:"Notas relevantes"}))
+      ),
+      React.createElement('div',{style:{display:"flex",gap:12,justifyContent:"flex-end",marginTop:24}},
+        React.createElement(Btn,{onClick:()=>setModal(false),color:C.muted,variant:"outline"},"Cancelar"),
+        React.createElement(Btn,{onClick:save_},editId!=null?"Salvar":"Adicionar Lead")
+      )
+    )
+  );
+}
+
+// REUNIÕES
+const BLANK_MTG={lead:"",empresa:"",data:"",hora:"",formato:"Videochamada",responsavel:"",resultado:"Em aberto",proximo:""};
+function MeetingsView({meetings,onChange}){
+  const [modal,setModal]=useState(false);const [form,setForm]=useState(BLANK_MTG);const [editId,setEditId]=useState(null);
+  const f=k=>e=>setForm(p=>({...p,[k]:e.target.value}));
+  const openAdd=()=>{setForm(BLANK_MTG);setEditId(null);setModal(true);};
+  const openEdit=row=>{setForm({...row});setEditId(row.id);setModal(true);};
+  const save_=()=>{if(!form.lead.trim())return;let u=editId!=null?meetings.map(m=>m.id===editId?{...form,id:editId}:m):[...meetings,{...form,id:nextId(meetings)}];onChange(u);setModal(false);};
+  const del=id=>onChange(meetings.filter(m=>m.id!==id));
+  const cols=[{key:"lead",label:"Contato"},{key:"empresa",label:"Empresa"},{key:"data",label:"Data"},{key:"hora",label:"Horário"},{key:"formato",label:"Formato"},{key:"responsavel",label:"Responsável"},{key:"resultado",label:"Resultado"}];
+  return React.createElement('div',null,
+    React.createElement('div',{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:24,flexWrap:"wrap",gap:12}},
+      React.createElement('div',null,React.createElement('h2',{style:{color:C.navy,fontSize:26,fontWeight:900,margin:0}},"📅 Reuniões"),React.createElement('p',{style:{color:C.muted,fontSize:13,margin:"4px 0 0"}},"Reuniões de prospecção e diagnóstico")),
+      React.createElement(Btn,{onClick:openAdd},"+ Adicionar Reunião")
+    ),
+    React.createElement('div',{style:{display:"flex",gap:14,marginBottom:24,flexWrap:"wrap"}},
+      React.createElement(KpiCard,{label:"Total",value:meetings.length,icon:"📅",color:C.navy}),
+      React.createElement(KpiCard,{label:"Positivas",value:meetings.filter(m=>m.resultado==="Positivo").length,icon:"👍",color:C.green}),
+      React.createElement(KpiCard,{label:"Em Aberto",value:meetings.filter(m=>m.resultado==="Em aberto").length,icon:"⏳",color:C.orange}),
+      React.createElement(KpiCard,{label:"Negativas",value:meetings.filter(m=>m.resultado==="Negativo").length,icon:"👎",color:C.red})
+    ),
+    React.createElement('div',{style:{background:C.card,borderRadius:16,border:`1px solid ${C.border}`,overflow:"hidden"}},
+      React.createElement(Table,{cols,data:meetings,onDelete:del,onEdit:openEdit,renderCell:(k,v)=>k==="resultado"?React.createElement(Badge,{text:v,colorMap:RES_C}):v})
+    ),
+    modal&&React.createElement(Modal,{title:editId!=null?"Editar Reunião":"Nova Reunião",onClose:()=>setModal(false)},
+      React.createElement('div',{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16}},
+        React.createElement(Field,{label:"Contato *"},React.createElement(Inp,{value:form.lead,onChange:f("lead"),placeholder:"Nome"})),
+        React.createElement(Field,{label:"Empresa"},React.createElement(Inp,{value:form.empresa,onChange:f("empresa"),placeholder:"Organização"})),
+        React.createElement(Field,{label:"Data"},React.createElement(Inp,{type:"date",value:form.data,onChange:f("data")})),
+        React.createElement(Field,{label:"Horário"},React.createElement(Inp,{type:"time",value:form.hora,onChange:f("hora")})),
+        React.createElement(Field,{label:"Formato"},React.createElement(Sel,{value:form.formato,onChange:f("formato"),options:FORMATOS})),
+        React.createElement(Field,{label:"Responsável"},React.createElement(Inp,{value:form.responsavel,onChange:f("responsavel"),placeholder:"Nome"})),
+        React.createElement(Field,{label:"Resultado"},React.createElement(Sel,{value:form.resultado,onChange:f("resultado"),options:RESULTADOS_REU})),
+        React.createElement(Field,{label:"Próximo Passo"},React.createElement(Inp,{value:form.proximo,onChange:f("proximo"),placeholder:"O que vem a seguir?"}))
+      ),
+      React.createElement('div',{style:{display:"flex",gap:12,justifyContent:"flex-end",marginTop:24}},
+        React.createElement(Btn,{onClick:()=>setModal(false),color:C.muted,variant:"outline"},"Cancelar"),
+        React.createElement(Btn,{onClick:save_},editId!=null?"Salvar":"Adicionar Reunião")
+      )
+    )
+  );
+}
+
+// PROJETOS
+const BLANK_PROJ={cliente:"",area:"Gestão",descricao:"",gerente:"",data_inicio:"",data_fim:"",valor:"",margem:"",mes:"Abril",fase:"Proposta",pagamento:"Pendente"};
+function ProjectsView({projects,onChange}){
+  const [modal,setModal]=useState(false);const [form,setForm]=useState(BLANK_PROJ);const [editId,setEditId]=useState(null);
+  const f=k=>e=>setForm(p=>({...p,[k]:e.target.value}));
+  const openAdd=()=>{setForm(BLANK_PROJ);setEditId(null);setModal(true);};
+  const openEdit=row=>{setForm({...row,valor:String(row.valor||""),margem:String(row.margem||"")});setEditId(row.id);setModal(true);};
+  const save_=()=>{if(!form.cliente.trim())return;const parsed={...form,valor:parseFloat(form.valor)||0,margem:parseFloat(form.margem)||0};let u=editId!=null?projects.map(p=>p.id===editId?{...parsed,id:editId}:p):[...projects,{...parsed,id:nextId(projects)}];onChange(u);setModal(false);};
+  const del=id=>onChange(projects.filter(p=>p.id!==id));
+  const cols=[{key:"cliente",label:"Cliente"},{key:"area",label:"Área"},{key:"descricao",label:"Projeto"},{key:"gerente",label:"Gerente"},{key:"valor",label:"Valor"},{key:"fase",label:"Fase"},{key:"pagamento",label:"Pagamento"}];
+  return React.createElement('div',null,
+    React.createElement('div',{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:24,flexWrap:"wrap",gap:12}},
+      React.createElement('div',null,React.createElement('h2',{style:{color:C.navy,fontSize:26,fontWeight:900,margin:0}},"📁 Projetos"),React.createElement('p',{style:{color:C.muted,fontSize:13,margin:"4px 0 0"}},"Projetos de consultoria")),
+      React.createElement(Btn,{onClick:openAdd},"+ Novo Projeto")
+    ),
+    React.createElement('div',{style:{display:"flex",gap:14,marginBottom:24,flexWrap:"wrap"}},
+      React.createElement(KpiCard,{label:"Projetos",value:projects.length,icon:"📁",color:C.navy}),
+      React.createElement(KpiCard,{label:"Receita Total",value:fmt(projects.reduce((s,p)=>s+(p.valor||0),0)),icon:"💰",color:C.green}),
+      React.createElement(KpiCard,{label:"Em Andamento",value:projects.filter(p=>p.fase==="Em Andamento").length,icon:"⚙️",color:C.cyan}),
+      React.createElement(KpiCard,{label:"Concluídos",value:projects.filter(p=>p.fase==="Concluído").length,icon:"🏆",color:C.green})
+    ),
+    React.createElement('div',{style:{background:C.card,borderRadius:16,border:`1px solid ${C.border}`,overflow:"hidden"}},
+      React.createElement(Table,{cols,data:projects,onDelete:del,onEdit:openEdit,renderCell:(k,v)=>{
+        if(k==="fase")return React.createElement(Badge,{text:v,colorMap:FASE_C});
+        if(k==="pagamento")return React.createElement(Badge,{text:v,colorMap:PAG_C});
+        if(k==="valor")return React.createElement('span',{style:{color:C.green,fontWeight:700}},fmt(v));
+        return v;
+      }})
+    ),
+    modal&&React.createElement(Modal,{title:editId!=null?"Editar Projeto":"Novo Projeto",onClose:()=>setModal(false)},
+      React.createElement('div',{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16}},
+        React.createElement(Field,{label:"Cliente *"},React.createElement(Inp,{value:form.cliente,onChange:f("cliente"),placeholder:"Nome do cliente"})),
+        React.createElement(Field,{label:"Área"},React.createElement(Sel,{value:form.area,onChange:f("area"),options:AREAS})),
+        React.createElement(Field,{label:"Descrição"},React.createElement(Inp,{value:form.descricao,onChange:f("descricao"),placeholder:"Ex: Planejamento Estratégico"})),
+        React.createElement(Field,{label:"Gerente"},React.createElement(Inp,{value:form.gerente,onChange:f("gerente"),placeholder:"Membro responsável"})),
+        React.createElement(Field,{label:"Data de Início"},React.createElement(Inp,{type:"date",value:form.data_inicio,onChange:f("data_inicio")})),
+        React.createElement(Field,{label:"Data de Entrega"},React.createElement(Inp,{type:"date",value:form.data_fim,onChange:f("data_fim")})),
+        React.createElement(Field,{label:"Valor (R$)"},React.createElement(Inp,{type:"number",value:form.valor,onChange:f("valor"),placeholder:"0.00"})),
+        React.createElement(Field,{label:"Margem (%)"},React.createElement(Inp,{type:"number",value:form.margem,onChange:f("margem"),placeholder:"0"})),
+        React.createElement(Field,{label:"Fase"},React.createElement(Sel,{value:form.fase,onChange:f("fase"),options:FASES})),
+        React.createElement(Field,{label:"Pagamento"},React.createElement(Sel,{value:form.pagamento,onChange:f("pagamento"),options:PAGAMENTOS})),
+        React.createElement(Field,{label:"Mês de Referência"},React.createElement(Sel,{value:form.mes,onChange:f("mes"),options:MESES_FULL}))
+      ),
+      React.createElement('div',{style:{display:"flex",gap:12,justifyContent:"flex-end",marginTop:24}},
+        React.createElement(Btn,{onClick:()=>setModal(false),color:C.muted,variant:"outline"},"Cancelar"),
+        React.createElement(Btn,{onClick:save_},editId!=null?"Salvar":"Adicionar Projeto")
+      )
+    )
+  );
+}
+
+// DASHBOARD
+function DashboardView({leads,meetings,projects}){
+  const tl=leads.length,tm=meetings.length,tv=projects.length;
+  const total=projects.reduce((s,p)=>s+(p.valor||0),0);
+  const byMes=MESES.map((m,i)=>({name:m,receita:projects.filter(p=>p.mes===MESES_FULL[i]).reduce((s,p)=>s+(p.valor||0),0)}));
+  const faseData=FASES.map(f=>({name:f,value:projects.filter(p=>p.fase===f).length})).filter(x=>x.value>0);
+  const funnelData=[{name:"Leads",value:tl},{name:"Reuniões",value:tm},{name:"Projetos",value:tv}];
+  const tt={background:C.card,border:`1px solid ${C.border}`,borderRadius:8,fontSize:12};
+  const CC=({title,children})=>React.createElement('div',{style:{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:24}},React.createElement('div',{style:{color:C.navy,fontWeight:800,fontSize:15,marginBottom:20}},title),children);
+  return React.createElement('div',null,
+    React.createElement('div',{style:{marginBottom:24}},React.createElement('h2',{style:{color:C.navy,fontSize:26,fontWeight:900,margin:0}},"📊 Relatórios"),React.createElement('p',{style:{color:C.muted,fontSize:13,margin:"4px 0 0"}},"Visão geral dos seus dados")),
+    React.createElement('div',{style:{display:"flex",gap:14,marginBottom:24,flexWrap:"wrap"}},
+      React.createElement(KpiCard,{label:"Total Leads",value:tl,icon:"🎯",color:C.navy}),
+      React.createElement(KpiCard,{label:"Reuniões",value:tm,icon:"📅",color:C.cyan}),
+      React.createElement(KpiCard,{label:"Projetos",value:tv,icon:"📁",color:C.navyLight}),
+      React.createElement(KpiCard,{label:"Receita Total",value:fmt(total),icon:"💰",color:C.green})
+    ),
+    React.createElement('div',{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(340px,1fr))",gap:20}},
+      React.createElement(CC,{title:"🔵 Funil Comercial"},React.createElement(ResponsiveContainer,{width:"100%",height:220},React.createElement(BarChart,{data:funnelData},React.createElement(CartesianGrid,{strokeDasharray:"3 3",stroke:C.border}),React.createElement(XAxis,{dataKey:"name",tick:{fill:C.muted,fontSize:12}}),React.createElement(YAxis,{tick:{fill:C.muted,fontSize:12}}),React.createElement(Tooltip,{contentStyle:tt}),React.createElement(Bar,{dataKey:"value",radius:[8,8,0,0]},funnelData.map((_,i)=>React.createElement(Cell,{key:i,fill:[C.navy,C.navyLight,C.yellow][i]})))))),
+      React.createElement(CC,{title:"📁 Fases dos Projetos"},faseData.length?React.createElement(ResponsiveContainer,{width:"100%",height:220},React.createElement(PieChart,null,React.createElement(Pie,{data:faseData,cx:"50%",cy:"50%",outerRadius:80,dataKey:"value",label:({name,value})=>`${name}: ${value}`,fontSize:11},faseData.map((e,i)=>React.createElement(Cell,{key:i,fill:FASE_C[e.name]||C.navy}))),React.createElement(Tooltip,{contentStyle:tt}))):React.createElement('div',{style:{textAlign:"center",color:C.muted,paddingTop:60}},"Sem dados")),
+      React.createElement(CC,{title:"📊 Taxas de Conversão (%)"},React.createElement('div',{style:{display:"flex",flexDirection:"column",gap:16,paddingTop:8}},...[{label:"Leads → Reuniões",v:pct(tm,tl),color:C.navy},{label:"Reuniões → Projetos",v:pct(tv,tm),color:C.navyLight},{label:"Leads → Projetos",v:pct(tv,tl),color:C.yellow}].map(({label,v,color})=>React.createElement('div',{key:label},React.createElement('div',{style:{display:"flex",justifyContent:"space-between",marginBottom:6}},React.createElement('span',{style:{color:C.text,fontSize:13,fontWeight:600}},label),React.createElement('span',{style:{color,fontWeight:800}},v+"%")),React.createElement('div',{style:{background:C.surface,borderRadius:999,height:10,overflow:"hidden"}},React.createElement('div',{style:{background:color,width:`${Math.min(v,100)}%`,height:"100%",borderRadius:999}})))))),
+      React.createElement('div',{style:{gridColumn:"1/-1"}},React.createElement(CC,{title:"💰 Receita Mensal (R$)"},React.createElement(ResponsiveContainer,{width:"100%",height:220},React.createElement(LineChart,{data:byMes},React.createElement(CartesianGrid,{strokeDasharray:"3 3",stroke:C.border}),React.createElement(XAxis,{dataKey:"name",tick:{fill:C.muted,fontSize:11}}),React.createElement(YAxis,{tick:{fill:C.muted,fontSize:11}}),React.createElement(Tooltip,{contentStyle:tt,formatter:v=>[fmt(v),"Receita"]}),React.createElement(Line,{type:"monotone",dataKey:"receita",stroke:C.navy,strokeWidth:3,dot:{fill:C.yellow,r:5,strokeWidth:2,stroke:C.navy}})))))
+    )
+  );
+}
+
+// PROGRESSO POR USUÁRIO
+function UserProgressView(){
+  const [users]=useState(()=>loadUsers());
+  const [allData]=useState(()=>{const d={};Object.keys(users).forEach(k=>{d[k]=loadUserData(k);});return d;});
+  const [selected,setSelected]=useState(null);
+  const tt={background:C.card,border:`1px solid ${C.border}`,borderRadius:8,fontSize:12};
+  const PALETTE=[C.navy,C.cyan,C.orange,C.green,C.purple,C.red];
+  const userList=Object.entries(users).map(([key,info],i)=>{
+    const d=allData[key]||{leads:[],meetings:[],projects:[]};
+    const leads=d.leads||[];const meetings=d.meetings||[];const projects=d.projects||[];
+    const revenue=projects.reduce((s,p)=>s+(p.valor||0),0);
+    return {key,name:info.name,photo:info.photo||"",cargo:info.cargo||"",createdAt:info.createdAt,leads:leads.length,meetings:meetings.length,projects:projects.length,revenue,convRate:pct(projects.length,leads.length),positiveM:meetings.filter(m=>m.resultado==="Positivo").length,converted:leads.filter(l=>l.estado==="Convertido").length,leadsArr:leads,meetingsArr:meetings,projectsArr:projects,color:PALETTE[i%PALETTE.length]};
+  });
+  const sel=selected?userList.find(u=>u.key===selected):null;
+  const radarData=sel?[{metric:"Leads",value:Math.min(sel.leads*10,100)},{metric:"Reuniões",value:Math.min(sel.meetings*15,100)},{metric:"Projetos",value:Math.min(sel.projects*20,100)},{metric:"Conversão",value:sel.convRate},{metric:"Reuniões+",value:sel.meetings>0?Math.round((sel.positiveM/sel.meetings)*100):0}]:[];
+  return React.createElement('div',null,
+    React.createElement('div',{style:{marginBottom:24}},React.createElement('h2',{style:{color:C.navy,fontSize:26,fontWeight:900,margin:0}},"👥 Progresso por Usuário"),React.createElement('p',{style:{color:C.muted,fontSize:13,margin:"4px 0 0"}},"Desempenho individual de cada membro")),
+    userList.length===0&&React.createElement('div',{style:{textAlign:"center",padding:"60px 0",color:C.muted}},"Nenhum usuário cadastrado."),
+    React.createElement('div',{style:{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(240px,1fr))",gap:16,marginBottom:28}},
+      ...userList.map(u=>React.createElement('div',{key:u.key,onClick:()=>setSelected(selected===u.key?null:u.key),style:{background:C.card,border:`2px solid ${selected===u.key?C.navy:C.border}`,borderRadius:16,padding:20,cursor:"pointer"}},
+        React.createElement('div',{style:{display:"flex",alignItems:"center",gap:12,marginBottom:14}},
+          React.createElement(Avatar,{photo:u.photo,name:u.name,size:44,border:selected===u.key}),
+          React.createElement('div',null,React.createElement('div',{style:{color:C.navy,fontWeight:800,fontSize:14}}},u.name),React.createElement('div',{style:{color:C.muted,fontSize:11}},"@"+u.key))
+        ),
+        React.createElement('div',{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}},
+          ...[{l:"Leads",v:u.leads,c:C.navy},{l:"Reuniões",v:u.meetings,c:C.cyan},{l:"Projetos",v:u.projects,c:C.navyLight}].map(({l,v,c})=>React.createElement('div',{key:l,style:{background:C.surface,borderRadius:10,padding:"8px 10px",textAlign:"center"}},React.createElement('div',{style:{color:c,fontSize:20,fontWeight:900}},v),React.createElement('div',{style:{color:C.muted,fontSize:10,marginTop:2}},l)))
+        ),
+        React.createElement('div',{style:{marginTop:10,display:"flex",justifyContent:"space-between"}},React.createElement('span',{style:{color:C.muted,fontSize:11}},"Receita"),React.createElement('span',{style:{color:C.green,fontWeight:800,fontSize:13}},fmt(u.revenue)))
+      ))
+    ),
+    sel&&React.createElement('div',{style:{background:C.card,border:`1px solid ${C.border}`,borderRadius:20,padding:"28px 32px"}},
+      React.createElement('div',{style:{display:"flex",alignItems:"center",gap:16,marginBottom:24}},
+        React.createElement(Avatar,{photo:sel.photo,name:sel.name,size:64,border:true}),
+        React.createElement('div',null,React.createElement('div',{style:{color:C.navy,fontWeight:900,fontSize:22}},sel.name),React.createElement('div',{style:{color:C.muted,fontSize:13}},"@"+sel.key))
+      ),
+      React.createElement('div',{style:{display:"flex",gap:12,marginBottom:24,flexWrap:"wrap"}},
+        React.createElement(KpiCard,{label:"Leads",value:sel.leads,icon:"🎯",color:C.navy}),
+        React.createElement(KpiCard,{label:"Convertidos",value:sel.converted,icon:"✅",color:C.green}),
+        React.createElement(KpiCard,{label:"Reuniões",value:sel.meetings,icon:"📅",color:C.cyan}),
+        React.createElement(KpiCard,{label:"Projetos",value:sel.projects,icon:"📁",color:C.navyLight}),
+        React.createElement(KpiCard,{label:"Receita",value:fmt(sel.revenue),icon:"💰",color:C.green})
+      ),
+      React.createElement('div',{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(280px,1fr))",gap:20}},
+        React.createElement('div',{style:{background:C.surface,borderRadius:16,padding:20}},
+          React.createElement('div',{style:{color:C.navy,fontWeight:800,fontSize:14,marginBottom:16}},"⭐ Performance Geral"),
+          React.createElement(ResponsiveContainer,{width:"100%",height:220},React.createElement(RadarChart,{data:radarData},React.createElement(PolarGrid,{stroke:C.border}),React.createElement(PolarAngleAxis,{dataKey:"metric",tick:{fill:C.muted,fontSize:11}}),React.createElement(Radar,{dataKey:"value",stroke:C.navy,fill:C.navy,fillOpacity:0.25}),React.createElement(Tooltip,{contentStyle:tt})))
+        ),
+        React.createElement('div',{style:{background:C.surface,borderRadius:16,padding:20}},
+          React.createElement('div',{style:{color:C.navy,fontWeight:800,fontSize:14,marginBottom:20}},"📊 Taxas de Conversão"),
+          ...[{label:"Leads → Projetos",v:sel.convRate,color:C.orange},{label:"Leads Convertidos",v:sel.leads>0?Math.round((sel.converted/sel.leads)*100):0,color:C.green},{label:"Reuniões Positivas",v:sel.meetings>0?Math.round((sel.positiveM/sel.meetings)*100):0,color:C.cyan}].map(({label,v,color})=>React.createElement('div',{key:label,style:{marginBottom:14}},React.createElement('div',{style:{display:"flex",justifyContent:"space-between",marginBottom:5}},React.createElement('span',{style:{color:C.text,fontSize:12,fontWeight:600}},label),React.createElement('span',{style:{color,fontWeight:800}},v+"%")),React.createElement('div',{style:{background:C.border,borderRadius:999,height:8}},React.createElement('div',{style:{background:color,width:`${Math.min(v,100)}%`,height:"100%",borderRadius:999}}))))
+        )
+      )
+    ),
+    !sel&&userList.length>0&&React.createElement('p',{style:{textAlign:"center",color:C.muted,fontSize:13}},"Clique em um usuário para ver o detalhamento.")
+  );
+}
+
+// ANÁLISE GLOBAL
+function UnifiedAnalysis(){
+  const [users]=useState(()=>loadUsers());
+  const [allData]=useState(()=>{const d={};Object.keys(users).forEach(k=>{d[k]=loadUserData(k);});return d;});
+  const tt={background:C.card,border:`1px solid ${C.border}`,borderRadius:8,fontSize:12};
+  const PALETTE=[C.navy,C.cyan,C.orange,C.green,C.purple,C.red,"#9333EA","#EA580C"];
+  const allLeads=Object.values(allData).flatMap(d=>d.leads||[]);
+  const allMeetings=Object.values(allData).flatMap(d=>d.meetings||[]);
+  const allProjects=Object.values(allData).flatMap(d=>d.projects||[]);
+  const totalRev=allProjects.reduce((s,p)=>s+(p.valor||0),0);
+  const numUsers=Object.keys(users).length;
+  const ranking=Object.entries(users).map(([key,info],i)=>{
+    const d=allData[key]||{leads:[],meetings:[],projects:[]};
+    return {key,name:info.name,photo:info.photo||"",cargo:info.cargo||"",leads:(d.leads||[]).length,meetings:(d.meetings||[]).length,projects:(d.projects||[]).length,revenue:(d.projects||[]).reduce((s,p)=>s+(p.valor||0),0),color:PALETTE[i%PALETTE.length]};
+  }).sort((a,b)=>b.revenue-a.revenue);
+  const byMes=MESES.map((m,i)=>({name:m,receita:allProjects.filter(p=>p.mes===MESES_FULL[i]).reduce((s,p)=>s+(p.valor||0),0)}));
+  const compareData=Object.entries(users).map(([key,info])=>{const d=allData[key]||{leads:[],meetings:[],projects:[]};return {name:info.name.split(" ")[0],leads:(d.leads||[]).length,reunioes:(d.meetings||[]).length,projetos:(d.projects||[]).length};});
+  const CC=({title,children})=>React.createElement('div',{style:{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:24}},React.createElement('div',{style:{color:C.navy,fontWeight:800,fontSize:15,marginBottom:20}},title),children);
+  return React.createElement('div',null,
+    React.createElement('div',{style:{marginBottom:24}},React.createElement('h2',{style:{color:C.navy,fontSize:26,fontWeight:900,margin:0}},"🌐 Análise Global"),React.createElement('p',{style:{color:C.muted,fontSize:13,margin:"4px 0 0"}},"Visão consolidada de todos os "+numUsers+" usuários")),
+    numUsers===0&&React.createElement('div',{style:{textAlign:"center",padding:"60px 0",color:C.muted}},"Nenhum usuário cadastrado."),
+    numUsers>0&&React.createElement('div',null,
+      React.createElement('div',{style:{display:"flex",gap:14,marginBottom:28,flexWrap:"wrap"}},
+        React.createElement(KpiCard,{label:"Usuários",value:numUsers,icon:"👥",color:C.purple}),
+        React.createElement(KpiCard,{label:"Leads Total",value:allLeads.length,icon:"🎯",color:C.navy}),
+        React.createElement(KpiCard,{label:"Reuniões",value:allMeetings.length,icon:"📅",color:C.cyan}),
+        React.createElement(KpiCard,{label:"Projetos",value:allProjects.length,icon:"📁",color:C.navyLight}),
+        React.createElement(KpiCard,{label:"Receita Global",value:fmt(totalRev),icon:"💰",color:C.green})
+      ),
+      React.createElement('div',{style:{background:C.card,border:`1px solid ${C.border}`,borderRadius:16,padding:"20px 24px",marginBottom:24}},
+        React.createElement('div',{style:{color:C.navy,fontWeight:800,fontSize:15,marginBottom:20}},"🏆 Ranking por Receita"),
+        React.createElement('div',{style:{display:"flex",flexDirection:"column",gap:10}},
+          ...ranking.map((u,i)=>React.createElement('div',{key:u.key,style:{display:"flex",alignItems:"center",gap:14,background:i===0?C.yellow+"18":C.surface,borderRadius:12,padding:"10px 16px",border:i===0?`1.5px solid ${C.yellow}44`:`1px solid ${C.border}`}},
+            React.createElement('div',{style:{width:28,height:28,borderRadius:"50%",background:i<3?[C.yellow,C.muted,C.orange][i]:C.surface,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:900,fontSize:14,color:C.navy,flexShrink:0,border:`1.5px solid ${C.border}`}},i+1),
+            React.createElement(Avatar,{photo:u.photo,name:u.name,size:36}),
+            React.createElement('div',{style:{flex:1}},React.createElement('div',{style:{color:C.navy,fontWeight:700,fontSize:14}},u.name),React.createElement('div',{style:{display:"flex",gap:10,marginTop:2}},React.createElement('span',{style:{color:C.muted,fontSize:11}},"Leads: ",React.createElement('b',null,u.leads)),React.createElement('span',{style:{color:C.muted,fontSize:11}},"Projetos: ",React.createElement('b',null,u.projects)))),
+            React.createElement('div',{style:{textAlign:"right"}},React.createElement('div',{style:{color:C.green,fontWeight:900,fontSize:15}},fmt(u.revenue)),React.createElement('div',{style:{color:C.muted,fontSize:11}},totalRev>0?Math.round((u.revenue/totalRev)*100)+"%":"—"))
+          ))
+        )
+      ),
+      React.createElement('div',{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(340px,1fr))",gap:20}},
+        React.createElement(CC,{title:"💰 Receita por Usuário"},React.createElement(ResponsiveContainer,{width:"100%",height:220},React.createElement(BarChart,{data:ranking.map(u=>({name:u.name.split(" ")[0],receita:u.revenue,color:u.color}))},React.createElement(CartesianGrid,{strokeDasharray:"3 3",stroke:C.border}),React.createElement(XAxis,{dataKey:"name",tick:{fill:C.muted,fontSize:11}}),React.createElement(YAxis,{tick:{fill:C.muted,fontSize:11},tickFormatter:v=>v>=1000?`${(v/1000).toFixed(0)}k`:v}),React.createElement(Tooltip,{contentStyle:tt,formatter:v=>[fmt(v),"Receita"]}),React.createElement(Bar,{dataKey:"receita",radius:[8,8,0,0]},ranking.map((u,i)=>React.createElement(Cell,{key:i,fill:u.color})))))),
+        React.createElement(CC,{title:"📊 Leads · Reuniões · Projetos por Membro"},React.createElement(ResponsiveContainer,{width:"100%",height:220},React.createElement(BarChart,{data:compareData},React.createElement(CartesianGrid,{strokeDasharray:"3 3",stroke:C.border}),React.createElement(XAxis,{dataKey:"name",tick:{fill:C.muted,fontSize:11}}),React.createElement(YAxis,{tick:{fill:C.muted,fontSize:11}}),React.createElement(Tooltip,{contentStyle:tt}),React.createElement(Legend,{wrapperStyle:{fontSize:11}}),React.createElement(Bar,{dataKey:"leads",name:"Leads",fill:C.navy,radius:[4,4,0,0]}),React.createElement(Bar,{dataKey:"reunioes",name:"Reuniões",fill:C.cyan,radius:[4,4,0,0]}),React.createElement(Bar,{dataKey:"projetos",name:"Projetos",fill:C.yellow,radius:[4,4,0,0]})))),
+        React.createElement('div',{style:{gridColumn:"1/-1"}},React.createElement(CC,{title:"💰 Receita Mensal Global (R$)"},React.createElement(ResponsiveContainer,{width:"100%",height:220},React.createElement(LineChart,{data:byMes},React.createElement(CartesianGrid,{strokeDasharray:"3 3",stroke:C.border}),React.createElement(XAxis,{dataKey:"name",tick:{fill:C.muted,fontSize:11}}),React.createElement(YAxis,{tick:{fill:C.muted,fontSize:11}}),React.createElement(Tooltip,{contentStyle:tt,formatter:v=>[fmt(v),"Receita"]}),React.createElement(Line,{type:"monotone",dataKey:"receita",stroke:C.purple,strokeWidth:3,dot:{fill:C.yellow,r:5},name:"Receita Global"})))))
+      )
+    )
+  );
+}
+
+// PROFILE MODAL
+function ProfileModal({user,onClose,onSave}){
+  const [name,setName]=useState(user.name);
+  const [photo,setPhoto]=useState(user.photo||"");
+  const [cargo,setCargo]=useState(user.cargo||"");
+  const [loading,setLoading]=useState(false);
+  const fileRef=useRef();
+  const handlePhoto=e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=ev=>setPhoto(ev.target.result);r.readAsDataURL(file);};
+  const handleSave=async()=>{if(!name.trim())return;setLoading(true);await onSave({...user,name:name.trim(),photo,cargo});setLoading(false);onClose();};
+  return React.createElement(Modal,{title:"👤 Meu Perfil",onClose},
+    React.createElement('div',{style:{display:"flex",flexDirection:"column",alignItems:"center",marginBottom:24}},
+      React.createElement('div',{style:{position:"relative",marginBottom:12}},
+        React.createElement(Avatar,{photo,name,size:90,border:true}),
+        React.createElement('button',{onClick:()=>fileRef.current.click(),style:{position:"absolute",bottom:0,right:0,width:30,height:30,borderRadius:"50%",background:C.navy,border:`2px solid ${C.yellow}`,color:"#fff",cursor:"pointer",fontSize:14,display:"flex",alignItems:"center",justifyContent:"center"}},"📷"),
+        React.createElement('input',{ref:fileRef,type:"file",accept:"image/*",style:{display:"none"},onChange:handlePhoto})
+      )
+    ),
+    React.createElement('div',{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:16}},
+      React.createElement(Field,{label:"Nome *"},React.createElement(Inp,{value:name,onChange:e=>setName(e.target.value)})),
+      React.createElement(Field,{label:"Cargo"},React.createElement(Inp,{value:cargo,onChange:e=>setCargo(e.target.value),placeholder:"Ex: Diretor Comercial"}))
+    ),
+    React.createElement('div',{style:{display:"flex",gap:12,justifyContent:"flex-end",marginTop:24}},
+      React.createElement(Btn,{onClick:onClose,color:C.muted,variant:"outline"},"Cancelar"),
+      React.createElement(Btn,{onClick:handleSave,disabled:loading},loading?"Salvando...":"Salvar")
+    )
+  );
+}
+
+// APP PRINCIPAL
+function App(){
+  const [user,setUser]=useState(null);
+  const [data,setData]=useState(null);
+  const [tab,setTab]=useState("leads");
+  const [profileOpen,setProfileOpen]=useState(false);
+
+  const handleLogin=(u,d)=>{setUser(u);setData(d);};
+  const updateData=useCallback((key,val)=>{if(!user)return;const nd={...data,[key]:val};setData(nd);saveUserData(user.username,nd);},[user,data]);
+  const handleSaveProfile=(updatedUser)=>{const users=loadUsers();if(users[updatedUser.username]){users[updatedUser.username].name=updatedUser.name;users[updatedUser.username].photo=updatedUser.photo||"";users[updatedUser.username].cargo=updatedUser.cargo||"";saveUsers(users);}setUser(updatedUser);};
+  const handleLogout=()=>{setUser(null);setData(null);setTab("leads");};
+
+  if(!user)return React.createElement(AuthScreen,{onLogin:handleLogin});
+
+  const tabs=[{id:"leads",label:"🎯 Leads"},{id:"meetings",label:"📅 Reuniões"},{id:"projects",label:"📁 Projetos"},{id:"dashboard",label:"📊 Relatórios"},{id:"userProgress",label:"👥 Progresso"},{id:"global",label:"🌐 Global"}];
+
+  return React.createElement('div',{style:{minHeight:"100vh",background:C.bg,fontFamily:"'DM Sans',system-ui,sans-serif",color:C.text}},
+    // NAVBAR
+    React.createElement('div',{style:{background:C.navy,padding:"0 28px"}},
+      React.createElement('div',{style:{maxWidth:1280,margin:"0 auto",display:"flex",alignItems:"center",justifyContent:"space-between",height:64}},
+        React.createElement('div',{style:{display:"flex",alignItems:"center",gap:12}},
+          React.createElement('div',{style:{width:44,height:44,borderRadius:10,background:"#fff",display:"flex",alignItems:"center",justifyContent:"center",overflow:"hidden",flexShrink:0}},React.createElement(PucLogo,{size:40})),
+          React.createElement('div',null,React.createElement('div',{style:{color:"#fff",fontWeight:900,fontSize:16}},"PUC Júnior"),React.createElement('div',{style:{color:C.yellow,fontSize:10,letterSpacing:2,textTransform:"uppercase"}},"Consultoria · CRM"))
+        ),
+        React.createElement('div',{style:{display:"flex",alignItems:"center",gap:10}},
+          React.createElement('button',{onClick:()=>setProfileOpen(true),style:{display:"flex",alignItems:"center",gap:10,background:"#ffffff15",border:"1px solid #ffffff25",borderRadius:12,padding:"6px 14px 6px 8px",cursor:"pointer"}},
+            React.createElement(Avatar,{photo:user.photo,name:user.name,size:32}),
+            React.createElement('div',{style:{textAlign:"left"}},React.createElement('div',{style:{color:"#fff",fontSize:13,fontWeight:700}},user.name),React.createElement('div',{style:{color:"#A0AECF",fontSize:10}},"@"+user.username)),
+            React.createElement('span',{style:{color:"#A0AECF",fontSize:11,marginLeft:4}},"▼")
+          ),
+          React.createElement('button',{onClick:handleLogout,style:{background:"#ffffff15",border:"1px solid #ffffff25",color:"#A0AECF",borderRadius:8,padding:"6px 14px",cursor:"pointer",fontSize:12,fontFamily:"inherit",fontWeight:600}},"Sair")
+        )
+      )
+    ),
+    // TABS
+    React.createElement('div',{style:{background:C.card,borderBottom:`2px solid ${C.border}`,padding:"0 28px",overflowX:"auto"}},
+      React.createElement('div',{style:{maxWidth:1280,margin:"0 auto",display:"flex",gap:4,minWidth:"max-content"}},
+        ...tabs.map(t=>React.createElement('button',{key:t.id,onClick:()=>setTab(t.id),style:{padding:"16px 18px",background:"none",border:"none",cursor:"pointer",color:tab===t.id?C.navy:C.muted,fontWeight:tab===t.id?800:500,fontSize:13,fontFamily:"inherit",borderBottom:tab===t.id?`3px solid ${C.navy}`:"3px solid transparent",whiteSpace:"nowrap"}},t.label))
+      )
+    ),
+    // CONTEÚDO
+    React.createElement('div',{style:{maxWidth:1280,margin:"0 auto",padding:"32px 28px"}},
+      tab==="leads"&&React.createElement(LeadsView,{leads:data.leads,onChange:v=>updateData("leads",v)}),
+      tab==="meetings"&&React.createElement(MeetingsView,{meetings:data.meetings,onChange:v=>updateData("meetings",v)}),
+      tab==="projects"&&React.createElement(ProjectsView,{projects:data.projects,onChange:v=>updateData("projects",v)}),
+      tab==="dashboard"&&React.createElement(DashboardView,{leads:data.leads,meetings:data.meetings,projects:data.projects}),
+      tab==="userProgress"&&React.createElement(UserProgressView,null),
+      tab==="global"&&React.createElement(UnifiedAnalysis,null)
+    ),
+    profileOpen&&React.createElement(ProfileModal,{user,onClose:()=>setProfileOpen(false),onSave:handleSaveProfile})
+  );
+}
+
+const root=ReactDOM.createRoot(document.getElementById("root"));
+root.render(React.createElement(App));
+</script>
+
+<!-- Service Worker para PWA -->
+<script>
+if('serviceWorker' in navigator){
+  window.addEventListener('load',()=>{
+    navigator.serviceWorker.register('/sw.js').catch(()=>{});
+  });
+}
+</script>
+</body>
+</html>
